@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bearing Fault Diagnosis</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="deck.css?v=19">
+</head>
+<body>
+<!--
+  MECH 492 T26 presentation deck. Open by double-clicking (works offline).
+  Keys: → / Space / PageDown next · ← / PageUp back · Home / End · F full screen ·
+        N speaker notes · T talk timer · P print view (save as PDF)
+  Every chart is drawn from deck/deck_data.js (made by src/export_deck_data.py).
+-->
+<div id="stage">
+
+<!-- ======================================================= TITLE -->
+<section class="slide" data-title="Title">
+  <div class="body" style="align-items:center; gap:60px">
+    <div class="col" style="width:930px; gap:0">
+      <div class="kicker" style="font-size:22px">MECH 492 · Project T26</div>
+      <h1 style="font-size:70px; line-height:1.08; margin:6px 0 22px">Fault Diagnosis of Rotating Machinery from Vibration</h1>
+      <p class="lede" style="font-size:28px; margin:0 0 54px">Hand-crafted features compared with a 1D convolutional neural network on the CWRU bearing dataset</p>
+      <div style="font-size:30px; font-weight:600">By: Luke James and Ryan Hurdt</div>
+      <div class="muted" style="font-size:22px; margin-top:10px">December 2026</div>
+    </div>
+    <svg viewBox="-160 -160 320 320" style="width:470px; height:470px" aria-hidden="true">
+      <circle r="133" fill="none" stroke="#2c3344" stroke-width="30"/>
+      <circle r="62" fill="none" stroke="#2c3344" stroke-width="34"/>
+      <circle r="36" fill="#1b2030" stroke="#6f7789"/>
+      <circle r="100" fill="none" stroke="#6f7789" stroke-dasharray="2 5"/>
+      <g fill="#c9ced8" stroke="#0b0d12">
+        <circle cx="100" cy="0" r="19"/><circle cx="76.6" cy="64.3" r="19"/><circle cx="17.4" cy="98.5" r="19"/>
+        <circle cx="-50" cy="86.6" r="19"/><circle cx="-94" cy="34.2" r="19"/><circle cx="-94" cy="-34.2" r="19"/>
+        <circle cx="-50" cy="-86.6" r="19"/><circle cx="17.4" cy="-98.5" r="19"/><circle cx="76.6" cy="-64.3" r="19"/>
+      </g>
+      <path d="M-6 118.5L0 128L6 118.5Z" fill="#f0b429"/>
+      <circle cx="0" cy="122" r="16" fill="none" stroke="#fe9f6d" stroke-width="2.5" opacity=".8"/>
+    </svg>
+  </div>
+  <div class="notes">Introduce yourselves and the project title (~15 s).</div>
+</section>
+
+<!-- ======================================================= WHY -->
+<section class="slide" data-title="Why this project">
+  <h1><span class="num">01</span>Why bearings?</h1>
+  <p class="lede">Rolling bearings support the shaft in almost every rotating machine.</p>
+  <div class="body" style="flex-direction:column; gap:30px; justify-content:center; padding-bottom:60px">
+    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:28px">
+      <div class="card lg"><h3 class="accent">Widely used</h3><p>Motors, pumps, fans, gearboxes, turbines.</p></div>
+      <div class="card lg"><h3 class="accent">Hard to inspect</h3><p>Cracks start inside the housing and cannot be seen.</p></div>
+      <div class="card lg"><h3 class="accent">Costly to miss</h3><p>A seized bearing stops the machine. Replacing bearings on a fixed schedule wastes good parts.</p></div>
+    </div>
+    <div class="callout gold" style="font-size:26px; padding:20px 26px"><b>Aim:</b> use vibration data and a neural network to detect a bearing
+      fault and identify its location and size before the bearing fails.</div>
+    <p class="muted" style="margin:0">Why a CNN: a 1D convolution is a learned digital filter, so what the network learns can be
+      checked against signal-processing theory and bearing physics.</p>
+  </div>
+  <div class="notes">~30 s. Bearings are everywhere, fail out of sight, and failures are costly. Vibration + a CNN could flag a fault early (predictive maintenance).</div>
+</section>
+
+<!-- ======================================================= GOAL -->
+<section class="slide" data-title="Goal">
+  <h1><span class="num">02</span>Goal: detect and classify bearing faults with a 1D CNN</h1>
+  <p class="lede">Input: 0.17 s of vibration. Output: healthy, or the cracked part and the crack size. Below is the raw input signal.</p>
+  <div class="body" data-comp="hook" style="flex-direction:column; gap:14px">
+    <div class="controls">
+      <span class="label">Play 1 s of real vibration:</span>
+      <button class="chip" data-cls="Normal"><span class="dot" style="background:var(--normal)"></span>Healthy</button>
+      <button class="chip" data-cls="IR"><span class="dot" style="background:var(--ir)"></span>Inner-race crack</button>
+      <button class="chip" data-cls="Ball"><span class="dot" style="background:var(--ball)"></span>Ball crack</button>
+      <button class="chip" data-cls="OR"><span class="dot" style="background:var(--or)"></span>Outer-race crack</button>
+      <span style="width:30px"></span>
+      <button class="chip on" data-speed="0.25">4× slower</button>
+      <button class="chip" data-speed="1">real speed</button>
+    </div>
+    <canvas class="wave" style="width:1440px; height:290px"></canvas>
+    <div class="hook-what" style="font-size:22px; min-height:34px"></div>
+    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:20px">
+      <div class="card"><h3>Source of the audio</h3><p>Accelerometer on the motor housing, sampled at 12 kHz. The acceleration samples are played directly as audio samples.</p></div>
+      <div class="card"><h3>4× slower playback</h3><p>Played at 3 kHz instead of 12 kHz. Impacts are 4× further apart and can be heard individually.</p></div>
+      <div class="card"><h3>Normalised volume</h3><p>Each clip is scaled to the same peak value. The healthy bearing is actually the quietest.</p></div>
+    </div>
+    <div class="cap hook-cap" style="margin-top:0"></div>
+  </div>
+  <div class="notes">~45 s. Play Healthy, then Outer race (4× slower). Each spike is one ball passing the crack, about 106 per second.
+    Question for the talk: can a CNN separate these classes, and does it still work on an operating condition it was not trained on?</div>
+</section>
+
+<!-- ======================================================= 2 PROBLEM -->
+<section class="slide" data-title="Problem">
+  <h1><span class="num">03</span>Problem setup</h1>
+  <p class="lede">Supervised classification of single vibration windows.</p>
+  <div class="body">
+    <div class="col" style="width:760px; gap:22px">
+      <div class="card">
+        <h3>Input and output</h3>
+        <p>Input: one window, 2048 samples (0.17 s).</p>
+        <p>Output: healthy, or crack location (inner race, ball, outer race) × crack size (0.007, 0.014, 0.021 in) = <b class="accent">10 classes</b>.</p>
+      </div>
+      <div class="card">
+        <h3>Models</h3>
+        <p>(a) Baseline: 27 hand-crafted features → SVM and random forest</p>
+        <p>(b) 1D CNN on the raw window, which learns its own features</p>
+      </div>
+      <div class="callout gold"><b>Test rule:</b> train and test sets are split by <b>motor load</b>. No recording appears in both.</div>
+    </div>
+    <div class="col grow" style="justify-content:center">
+      <svg viewBox="0 0 640 420" style="width:100%">
+        <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0L10,5L0,10z" fill="#6f7789"/></marker></defs>
+        <g font-family="Segoe UI, sans-serif" fill="#eef0f5">
+          <rect x="10" y="40" width="170" height="110" rx="12" fill="#141822" stroke="#3a4153"/>
+          <text x="95" y="88" text-anchor="middle" font-size="20" font-weight="600">Motor +</text>
+          <text x="95" y="113" text-anchor="middle" font-size="20" font-weight="600">bearing</text>
+          <circle cx="160" cy="58" r="9" fill="#fe9f6d"/><text x="160" y="30" text-anchor="middle" font-size="15" fill="#a8afbf">accelerometer</text>
+          <path d="M185 95 H245" stroke="#6f7789" stroke-width="2.5" marker-end="url(#ar)"/>
+          <rect x="250" y="40" width="170" height="110" rx="12" fill="#141822" stroke="#3a4153"/>
+          <path id="miniwave" d="" stroke="#f0b429" stroke-width="1.6" fill="none"/>
+          <text x="335" y="140" text-anchor="middle" font-size="15" fill="#a8afbf">2048 samples</text>
+          <path d="M335 155 V200" stroke="#6f7789" stroke-width="2.5" marker-end="url(#ar)"/>
+          <rect x="190" y="205" width="140" height="70" rx="12" fill="#1b2030" stroke="#3a4153"/>
+          <text x="260" y="236" text-anchor="middle" font-size="17" font-weight="600">features</text>
+          <text x="260" y="259" text-anchor="middle" font-size="15" fill="#a8afbf">SVM / RF</text>
+          <rect x="345" y="205" width="140" height="70" rx="12" fill="#1b2030" stroke="#fe9f6d"/>
+          <text x="415" y="236" text-anchor="middle" font-size="17" font-weight="600">1D CNN</text>
+          <text x="415" y="259" text-anchor="middle" font-size="15" fill="#a8afbf">raw signal</text>
+          <path d="M335 280 V325" stroke="#6f7789" stroke-width="2.5" marker-end="url(#ar)"/>
+          <rect x="215" y="330" width="240" height="64" rx="32" fill="#2a1f2a" stroke="#fe9f6d"/>
+          <text x="335" y="370" text-anchor="middle" font-size="22" font-weight="700" fill="#f0b429">Outer race, 0.021 in</text>
+        </g>
+      </svg>
+    </div>
+  </div>
+  <div class="notes">~40 s. Two questions: does a CNN on the raw signal match or beat hand-made features, and does either model work on a load it was not trained on? Split rule from the course: by motor load.</div>
+</section>
+
+<!-- ======================================================= 3 PHYSICS -->
+<section class="slide" data-title="Physics">
+  <h1><span class="num">04</span>Bearing kinematics: defect frequencies</h1>
+  <p class="lede">A crack produces an impact each time a ball rolls over it. The impact rate depends on bearing geometry, shaft speed and crack location.</p>
+  <div class="body" data-comp="bearing">
+    <div class="col" style="width:640px; gap:8px">
+      <svg class="brg" viewBox="-160 -160 320 320" style="width:600px; height:520px"></svg>
+      <canvas class="trace" style="width:620px; height:110px"></canvas>
+      <div class="cap">Outer race fixed, inner race turns with the shaft. Animation slowed 40×. Trace: idealised accelerometer signal, one decaying burst per impact.</div>
+    </div>
+    <div class="col grow" style="gap:12px">
+      <div class="controls">
+        <span class="label">Crack on:</span>
+        <button class="chip on" data-fault="OR"><span class="dot" style="background:var(--or)"></span>outer race</button>
+        <button class="chip" data-fault="IR"><span class="dot" style="background:var(--ir)"></span>inner race</button>
+        <button class="chip" data-fault="Ball"><span class="dot" style="background:var(--ball)"></span>ball</button>
+        <label class="check" style="margin-left:12px"><input type="checkbox" class="snd"> tick sound</label>
+      </div>
+      <div class="controls" style="flex-wrap:nowrap">
+        <span class="label" style="white-space:nowrap">Shaft speed</span>
+        <input type="range" class="rpm" min="300" max="1800" step="1" value="1772">
+        <span class="mono rpmv" style="font-size:22px; min-width:120px">1772 rpm</span>
+      </div>
+      <div class="formula" data-f="fr">$$f_r=\frac{\text{rpm}}{60}$$<span class="val v-fr"></span></div>
+      <div class="formula" data-f="OR">$$\text{BPFO}=\frac{N_b}{2}\,f_r\left(1-\frac{d}{D}\cos\phi\right)$$<span class="val v-OR c-or"></span></div>
+      <div class="formula" data-f="IR">$$\text{BPFI}=\frac{N_b}{2}\,f_r\left(1+\frac{d}{D}\cos\phi\right)$$<span class="val v-IR c-ir"></span></div>
+      <div class="formula" data-f="Ball">$$2\,\text{BSF}=\frac{D}{d}\,f_r\left(1-\frac{d^2}{D^2}\cos^2\phi\right)$$<span class="val v-Ball c-ball"></span></div>
+      <div class="small muted" style="margin:2px 14px">$N_b=9$ balls, ball diameter $d=0.3126$ in, pitch diameter $D=1.537$ in, contact angle $\phi\approx 0$</div>
+      <div class="callout readout" style="font-size:23px; margin-top:4px"></div>
+    </div>
+  </div>
+  <div class="notes">~1:15. Drag the speed slider, switch crack location. Factors match the CWRU table (3.585, 5.415, 4.714 × shaft speed).
+    A ball crack hits the inner and outer race once per ball revolution, so it repeats at 2·BSF. About 18 impacts fit in one 0.17 s window, so each window contains the repetition rate.</div>
+</section>
+
+<!-- ======================================================= 4 DATA -->
+<section class="slide" data-title="Data">
+  <h1><span class="num">05</span>Data: CWRU bearing test rig</h1>
+  <p class="lede">40 recordings of about 10 s. Faults were machined into the bearings by electro-discharge machining (EDM).</p>
+  <div class="body" data-comp="data">
+    <div class="col" style="width:720px; gap:14px">
+      <div class="recgrid"></div>
+      <div class="legend"><span>colour = class</span><span>cell = one recording (file number)</span></div>
+      <div class="callout gold" style="font-size:21px"><b>Note:</b> each fault type and size is one physical bearing, recorded at all four loads.</div>
+    </div>
+    <div class="col grow" style="gap:6px">
+      <p style="margin:0 0 4px">Windowing:</p>
+      $$N=2048,\quad f_s=12\ \text{kHz},\quad T=\frac{N}{f_s}=0.17\ \text{s}$$
+      <p style="margin:6px 0 4px">Per-window z-score:</p>
+      $$\tilde x[n]=\frac{x[n]-\mu}{\sigma}$$
+      <p class="small muted" style="margin:0 0 8px">Removes amplitude, so the model has to use the waveform shape. Training windows overlap by 50 %, test windows do not.</p>
+      <canvas class="wins" style="width:700px; height:330px"></canvas>
+    </div>
+  </div>
+  <div class="notes">~40 s. Rows: 10 classes. Columns: motor load 0–3 HP (1797 → 1730 rpm). One bearing per row, which matters for the results.
+    The 4 traces are single z-scored windows; the outer-race impacts are visible.</div>
+</section>
+
+<!-- ======================================================= 5 CHECKS -->
+<section class="slide" data-title="Data checks">
+  <h1><span class="num">06</span>Data analysis and pre-processing</h1>
+  <p class="lede">Pre-processing steps and checks before training.</p>
+  <div class="body" data-comp="checks">
+    <div class="col" style="width:800px; gap:12px">
+      <div class="card"><h3>1 · Resample healthy files: 48 → 12 kHz</h3>
+        $$x_{12}[n]=\left(h\ast x_{48}\right)[4n]$$
+        <p class="muted">Anti-alias low-pass $h$, then keep every 4th sample (prevents aliasing above 6 kHz).</p></div>
+      <div class="card"><h3>2 · Remove a recorder artefact</h3>
+        <p>The recorder low-passed only the fault files above 5.5 kHz, which a CNN could use as a shortcut. All files are low-passed at 5 kHz:</p>
+        $$|H(f)|=\frac{1}{\sqrt{1+\left(f/f_c\right)^{2n}}},\qquad n=8,\ f_c=5\ \text{kHz}$$
+        <p class="muted">Butterworth, order 8: flat pass band, steep roll-off. Applied forward and backward (zero phase shift).</p></div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px">
+        <div class="card"><h3>3 · Duplicate data</h3><p>File 99 also contains a copy of file 98. Only its own channel is used.</p></div>
+        <div class="card"><h3>4 · No leakage</h3>
+          $$\mathcal{F}_{\text{train}}\cap\mathcal{F}_{\text{test}}=\varnothing$$
+          <p class="muted">$\mathcal{F}$ = set of recording IDs, asserted in code.</p></div>
+      </div>
+    </div>
+    <div class="col grow">
+      <canvas class="spec" style="width:580px; height:560px"></canvas>
+      <div class="cap">Mean spectrum per class after filtering. No class has content above 5 kHz.</div>
+    </div>
+  </div>
+  <div class="notes">~45 s. Focus on check 2: without it the CNN could score well by detecting the recorder roll-off instead of the fault.
+    Dead end: the sample rate is not stored in the files. A harmonic-peak test was inconclusive, so we used recording length and spectral shape.</div>
+</section>
+
+<!-- ======================================================= 6 BASELINE -->
+<section class="slide" data-title="Baseline">
+  <h1><span class="num">07</span>Baseline: hand-crafted features + SVM / random forest</h1>
+  <p class="lede">Envelope analysis recovers the impact rate from the high-frequency ringing.</p>
+  <div class="body" data-comp="envelope">
+    <div class="col" style="width:600px; gap:6px">
+      <p style="margin:0" class="small"><b>27 features per window</b></p>
+      <p class="small" style="margin:0">Time domain: RMS, crest factor, kurtosis:</p>
+      $$\kappa=\frac{\frac1N\sum_n\left(x[n]-\mu\right)^4}{\sigma^4}$$
+      <p class="small" style="margin:0">Frequency domain: energy in ten 500 Hz bands, spectral centroid. Envelope (analytic signal):</p>
+      $$e(t)=\left|\,x(t)+j\,\mathcal{H}\{x\}(t)\,\right|$$
+      <p class="small" style="margin:0">Envelope-spectrum amplitude at BPFI, BPFO, 2·BSF and their 2nd harmonics.</p>
+      <p class="small" style="margin:8px 0 0">Classifiers: <b>SVM</b> with RBF kernel $k(\mathbf a,\mathbf b)=e^{-\gamma\|\mathbf a-\mathbf b\|^2}$, <b>random forest</b> with 300 trees. Feature scaling fitted on training data only.</p>
+      <div class="card" style="margin-top:12px; padding:14px 18px">
+        <p style="font-size:19px; margin:0 0 6px"><b>Envelope check</b>, 36 fault recordings: is the largest peak at the expected defect frequency?</p>
+        <div class="envcheck mono" style="font-size:21px"></div>
+      </div>
+    </div>
+    <div class="col grow" style="gap:6px">
+      <canvas class="env" style="width:760px; height:270px"></canvas>
+      <div class="controls"><span class="label">Envelope spectrum of:</span>
+        <button class="chip" data-cls="Normal">Healthy</button><button class="chip" data-cls="IR">Inner</button>
+        <button class="chip" data-cls="Ball">Ball</button><button class="chip on" data-cls="OR">Outer</button></div>
+      <canvas class="envspec" style="width:760px; height:330px"></canvas>
+    </div>
+  </div>
+  <div class="notes">~1:00. Top: one outer-race window band-passed 2–5 kHz (grey) and its envelope (gold); each ringing burst becomes one bump.
+    Bottom: spectrum of the envelope, with the peak at BPFO and its harmonics. Click Ball: only 4/12 ball recordings show the expected peak.</div>
+</section>
+
+<!-- ======================================================= 7 CONV -->
+<section class="slide" data-title="CNN: convolution">
+  <h1><span class="num">08</span>CNN layer 1: convolution</h1>
+  <p class="lede">16 kernels of 64 weights slide along the input. Each output value is one dot product.</p>
+  <div class="body" data-comp="conv">
+    <div class="col" style="width:610px; gap:4px">
+      $$y_c[t]=b_c+\sum_{k=0}^{K-1}w_{c,k}\;x\left[s\,t+k-p\right]$$
+      $$L_{\text{out}}=\left\lfloor\frac{L_{\text{in}}+2p-K}{s}\right\rfloor+1=256$$
+      <p class="small" style="margin:0">$K=64$ (5.3 ms, one impact burst), $s=8$, $p=28$. Cross-correlation form (kernel not flipped), as in PyTorch.</p>
+      <p class="small" style="margin:10px 0 0"><b>Weight sharing:</b> the same kernel is applied at every position.</p>
+      <div style="font-size:18px">$$\text{dense:}\;2048\times4096\approx8.4\times10^{6}\qquad\text{conv:}\;16\cdot64+16=1040$$</div>
+      <p class="small muted" style="margin:0 0 4px">An impact is detected the same way anywhere in the window. Each kernel is a 64-tap FIR filter with frequency response $|W(f)|$.</p>
+      <div class="fsel controls" style="gap:4px; flex-wrap:nowrap; margin-top:4px"></div>
+      <canvas class="taps" style="width:600px; height:175px; margin-top:6px"></canvas>
+    </div>
+    <div class="col grow" style="gap:8px">
+      <canvas class="sig" style="width:780px; height:240px"></canvas>
+      <div class="controls" style="flex-wrap:nowrap"><span class="label" style="white-space:nowrap">slide kernel: $t$</span>
+        <input type="range" class="tpos" min="0" max="255" value="0"><button class="chip play">▶ play</button></div>
+      <canvas class="out" style="width:780px; height:200px"></canvas>
+      <div class="cap">Input: one outer-race window. Kernel: trained weights of the selected filter. Output $y_c[t]$ shown before batch-norm. 7 of 16 kernels peak at 2.5–3.8 kHz, the band where the class spectra differ most.</div>
+    </div>
+  </div>
+  <div class="notes">~2:00. Why convolution: a dense layer with the same output size needs ~8.4 M weights; the conv layer needs 1,040 (weight sharing) and is translation-equivariant.
+    Walk through y_c[t]: output of filter c at position t = bias + dot product of 64 weights with 64 inputs starting at s·t − p. Stride 8 cuts the length 8×; padding 28 covers the edges.
+    K = 64 ≈ 5.3 ms ≈ one impact burst. Press play: each step is one dot product. Output is large where the input matches the kernel.
+    |W(f)|: 7 of 16 kernels peak at 2.5–3.8 kHz. Gradient descent found that band without being told.</div>
+</section>
+
+<!-- ======================================================= 8 ARCH -->
+<section class="slide" data-title="CNN: architecture">
+  <h1><span class="num">09</span>CNN architecture: stacked conv blocks</h1>
+  <p class="lede">Click a layer to show its receptive field: the input samples that affect one output value.</p>
+  <div class="body" data-comp="arch">
+    <div class="col" style="width:760px; gap:6px">
+      <table class="t layers compact"></table>
+      <div class="small muted" style="margin-top:4px">Each block: conv → batch-norm → ReLU → max-pool(2). Length halves per block while channels grow 16 → 64.</div>
+      <p class="small" style="margin:8px 0 0"><b>Receptive field</b> $r$ and jump $j$ (input spacing between neighbouring outputs):</p>
+      $$r_l=r_{l-1}+\left(K_l-1\right)j_{l-1},\qquad j_l=j_{l-1}\,s_l,\qquad r_0=j_0=1$$
+    </div>
+    <div class="col grow" style="gap:4px">
+      <canvas class="rf" style="width:700px; height:200px"></canvas>
+      <div class="callout rfcap" style="font-size:20px; margin:2px 0 4px"></div>
+      <div class="small eqgrid" style="display:grid; grid-template-columns:1fr 1fr; gap:0 18px">
+        <div>$$\hat y=\gamma\,\frac{y-\mu_B}{\sqrt{\sigma_B^2+\epsilon}}+\beta$$<div class="eqnote">Batch-norm: per-channel scale, learned $\gamma,\beta$. Keeps layer inputs at a steady scale.</div></div>
+        <div>$$\text{ReLU}(z)=\max(0,z)$$<div class="eqnote">Non-linearity. Without it, stacked convolutions reduce to one linear filter.</div></div>
+        <div>$$p[t]=\max\left(y[2t],\,y[2t+1]\right)$$<div class="eqnote">Max-pool: halves the length, small shift tolerance.</div></div>
+        <div>$$g_c=\frac{1}{L}\sum_{t}p_c[t]$$<div class="eqnote">Global average pool: 64 × 16 → 64. Position-independent; 64 inputs to the classifier instead of 1,024.</div></div>
+        <div style="grid-column:span 2">$$z_k=\sum_c W_{kc}\,g_c+b_k,\qquad P(k)=\frac{e^{z_k}}{\sum_j e^{z_j}}$$<div class="eqnote">Linear layer gives one score per class; softmax converts scores to probabilities that sum to 1.</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">~2:00. Blocks 2–4: K = 3, padding 1, so conv keeps the length and the pool halves it (256 → 16) while channels go 16 → 64.
+    Batch-norm uses running averages at test time. ReLU gradient is 1 or 0. Max-pool passes the gradient only to the max.
+    Receptive field recursion: 64, 72, 104, 120, 184, 216, 344, 408 samples. 408 samples = 34 ms ≈ 3.6 outer-race impact periods (9.4 ms), so the last block can respond to the repetition rate.
+    GAP removes dependence on where impacts fall and keeps the classifier small.</div>
+</section>
+
+<!-- ======================================================= 9 TRAINING -->
+<section class="slide" data-title="Training">
+  <h1><span class="num">10</span>Training: loss, gradients, optimiser</h1>
+  <p class="lede">Mini-batches of 64 windows, about 43 weight updates per epoch. Validation data comes from the training loads only.</p>
+  <div class="body">
+    <div class="col" style="width:720px; gap:4px">
+      <p class="small" style="margin:0"><b>Loss:</b> class-weighted cross-entropy (healthy has fewer windows)</p>
+      $$\mathcal{L}=-\frac{1}{B}\sum_{i=1}^{B}w_{y_i}\log\,P(y_i\mid x_i),\qquad w_k=\frac{N}{K\,N_k}$$
+      <p class="small" style="margin:6px 0 0"><b>Output gradient</b> (softmax + cross-entropy), $y_k$ = one-hot label:</p>
+      $$\frac{\partial\ell}{\partial z_k}=w_y\left(P(k)-y_k\right)$$
+      <p class="small" style="margin:6px 0 0"><b>Backpropagation</b> (chain rule). Conv weight gradient sums over every position the shared weight was used:</p>
+      $$\frac{\partial\mathcal{L}}{\partial w_{c,k}}=\sum_t\delta_c[t]\;x\left[s\,t+k-p\right]$$
+      <p class="small muted" style="margin:0">$\delta_c[t]$ = error at the conv output. GAP spreads $\delta$ evenly over time, max-pool routes it to the max, ReLU passes it only where $z>0$.</p>
+    </div>
+    <div class="col grow" style="gap:4px">
+      <p class="small" style="margin:0"><b>Adam update</b>, $\eta=10^{-3}$, $\beta_1=0.9$, $\beta_2=0.999$:</p>
+      $$\theta\leftarrow\theta-\eta\,\frac{\hat m}{\sqrt{\hat v}+\epsilon}$$
+      <p class="small muted" style="margin:0">$\hat m$, $\hat v$: bias-corrected running means of the gradient and squared gradient. Each parameter gets its own step size.</p>
+      <p class="small" style="margin:8px 0 0"><b>Regularisation:</b> dropout 0.3 on the 64 GAP outputs (training only); early stopping on validation macro-F1 (patience 8, max 40 epochs).</p>
+      <p class="small" style="margin:8px 0 0"><b>Score:</b> macro-F1, the mean of per-class $F_1=\frac{2PR}{P+R}$. All classes count equally.</p>
+      <div class="card" style="margin-top:8px; padding:14px 20px">
+        <h3 style="font-size:21px">Parameters per conv layer: $C_{\text{out}}\left(C_{\text{in}}K+1\right)$, total 22,170</h3>
+        <canvas class="params" data-comp="params" style="width:640px; height:190px"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="notes">~2:00. Class weights w_k = N/(K·N_k) make each class count equally.
+    Key result: softmax + cross-entropy gives the simple gradient P(k) − y_k (predicted minus one-hot). Backprop carries it through GAP, pool, ReLU and BN.
+    The conv weight gradient is itself a correlation between the error δ and the input, summed over positions (weight sharing).
+    Adam: momentum (m̂) plus per-parameter step size (1/√v̂). Dropout off at test time. Conv 4 = 64(64·3 + 1) = 12,352, over half of all parameters.</div>
+</section>
+
+<!-- ======================================================= 10 DEMO -->
+<section class="slide" data-title="Live demo">
+  <h1><span class="num">11</span>Demo: activations of the trained CNN</h1>
+  <p class="lede" style="margin-bottom:12px">→ steps through the layers, keys 1–4 change the input class. Click outside the frame to return to the slides.</p>
+  <iframe class="demo-frame no-print" data-src="../viz/index.html" title="3D CNN visualisation"></iframe>
+  <div class="print-only" style="flex:1"><img src="img/viz_demo.png" alt="3D CNN visualisation" style="width:100%; border-radius:12px; border:1px solid #3a4153"></div>
+  <div class="cap">4-class model trained on 0, 2 and 3 HP. The input window is from 1 HP, which was not used in training. <a href="../viz/index.html" target="_blank" style="color:var(--accent)" class="no-print">Open full screen ↗</a></div>
+  <div class="notes">~1:30. Click inside the frame first. Overview → input → Conv 1 (let the sliding run) → step through to the output.
+    Each strip is one channel; length halves at each pool while the number of channels grows. Switch to Normal (1) and Outer race (4): different channels activate. If WebGL fails, use the still in the PDF.</div>
+</section>
+
+<!-- ======================================================= 11 RESULT 1 -->
+<section class="slide" data-title="Result: unseen load">
+  <h1><span class="num">12</span>Result 1: unseen load</h1>
+  <p class="lede">Select a split. Blue = train, orange = test, grey = unused.</p>
+  <div class="body" data-comp="splits">
+    <div class="col" style="width:780px; gap:12px">
+      <div class="controls">
+        <button class="chip" data-mode="leaky">Random windows</button>
+        <button class="chip on" data-mode="lolo">Unseen load (LOLO)</button>
+        <button class="chip" data-mode="loso">Unseen bearing (LOSO)</button>
+      </div>
+      <div class="controls sub"></div>
+      <div class="recgrid"></div>
+    </div>
+    <div class="col grow" style="gap:16px">
+      <div class="modetitle" style="font-size:26px; font-weight:650"></div>
+      <div class="modetext muted" style="font-size:21px; min-height:90px"></div>
+      <div class="bars"></div>
+      <div class="cap scorecap">10-class macro-F1 on this fold. Mean ± spread over all folds in the table below.</div>
+      <table class="t sumtab"></table>
+    </div>
+  </div>
+  <div class="notes">~1:15. Start on LOLO (required split): 0.98–1.00 for all models. Random windows (leaky control): 1.00, no higher than LOLO.
+    Reason: each test bearing was already in training at other loads. LOSO also holds out a crack size, so the test bearing is new: scores drop to about 0.6.</div>
+</section>
+
+<!-- ======================================================= 12 RESULT 2 -->
+<section class="slide" data-title="Result: unseen bearing">
+  <h1><span class="num">13</span>Result 2: unseen bearing</h1>
+  <p class="lede">4 classes (healthy, inner, ball, outer). The test crack size is not in the training set.</p>
+  <div class="body" data-comp="loso">
+    <div class="col" style="width:640px; gap:10px">
+      <div class="controls"><span class="label">Unseen size:</span>
+        <button class="chip" data-size="007">0.007 in</button><button class="chip" data-size="014">0.014 in</button>
+        <button class="chip on" data-size="021">0.021 in</button></div>
+      <canvas class="cm" style="width:600px; height:420px"></canvas>
+      <div class="cap cmcap"></div>
+    </div>
+    <div class="col grow" style="gap:10px">
+      <div class="controls"><span class="label">Each window as a point (PCA to 2-D):</span>
+        <button class="chip" data-space="feat">feature space</button><button class="chip on" data-space="cnn">CNN space</button></div>
+      <canvas class="sc" style="width:760px; height:430px"></canvas>
+      <div class="legend scleg"></div>
+    </div>
+  </div>
+  <div class="callout gold" style="margin-top:6px">Each bearing forms its own cluster: the models separate <b>bearings</b>, not <b>fault types</b>.</div>
+  <div class="notes">~1:15. Confusion (CNN, 0.021 in, 4 loads summed): inner → ball, outer → inner, healthy and ball correct. The same error every time, not noise.
+    Scatter: windows projected to 2-D with PCA. Crosses are the unseen 0.021 in bearing; in CNN space the inner-race crosses land on the ball cluster. Features behave the same (RF 0.62, SVM 0.50, CNN 0.62).</div>
+</section>
+
+<!-- ======================================================= RESNET -->
+<section class="slide" data-title="Result: ResNet">
+  <h1><span class="num">14</span>Result 3: residual network (ResNet)</h1>
+  <p class="lede">A ResNet is a CNN with skip connections: each block learns a correction to its own input.</p>
+  <div class="body" data-comp="resnet">
+    <div class="col" style="width:620px; gap:4px">
+      <svg viewBox="0 0 600 150" style="width:610px; height:160px" aria-label="residual block">
+        <defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#6f7789"/></marker></defs>
+        <g font-family="Segoe UI, sans-serif" font-size="19" fill="#eef0f5">
+          <text x="4" y="106">x</text>
+          <path d="M20 100 H56" stroke="#6f7789" stroke-width="2" marker-end="url(#ar2)"/>
+          <rect x="60" y="74" width="310" height="52" rx="10" fill="#1b2030" stroke="#3a4153"/>
+          <text x="215" y="107" text-anchor="middle" font-size="17">conv3 → BN → ReLU → conv3 → BN</text>
+          <path d="M370 100 H426" stroke="#6f7789" stroke-width="2" marker-end="url(#ar2)"/>
+          <text x="398" y="90" text-anchor="middle" font-size="16" fill="#a8afbf">F(x)</text>
+          <circle cx="446" cy="100" r="17" fill="#2a1f2a" stroke="#fe9f6d" stroke-width="2"/>
+          <text x="446" y="107" text-anchor="middle" font-size="22" fill="#fe9f6d">+</text>
+          <path d="M463 100 H492" stroke="#6f7789" stroke-width="2" marker-end="url(#ar2)"/>
+          <text x="496" y="106">ReLU → y</text>
+          <path d="M36 100 V30 H446 V79" fill="none" stroke="#fe9f6d" stroke-width="2" marker-end="url(#ar2)"/>
+          <text x="241" y="21" text-anchor="middle" font-size="16" fill="#fe9f6d">skip: identity (1×1 conv if the shape changes)</text>
+        </g>
+      </svg>
+      $$y=\text{ReLU}\left(F(x)+x\right),\qquad \frac{\partial y}{\partial x}=I+\frac{\partial F}{\partial x}$$
+      <p class="small muted" style="margin:0 0 8px">The gradient always has a direct path back to early layers, and each block only learns a correction to the identity. This is what lets very deep networks train.</p>
+      <table class="t compact rtab"></table>
+      <div class="cap" style="margin-top:4px">Plain-D = ResNet-D with the skip connections removed. Train time per unseen-load fold, 8 CPU threads.</div>
+    </div>
+    <div class="col grow" style="gap:6px">
+      <div class="controls"><span class="label">Test:</span>
+        <button class="chip" data-test="LOLO">Unseen load</button><button class="chip on" data-test="LOSO">Unseen bearing</button></div>
+      <canvas class="rbars" style="width:760px; height:250px"></canvas>
+      <canvas class="rcurve" style="width:760px; height:220px"></canvas>
+    </div>
+  </div>
+  <div class="callout gold" style="margin-top:6px">Skip connections make the deep network train faster, but no network does better on an unseen bearing. All of them make the same error (inner → ball, outer → inner).</div>
+  <div class="notes">~1:15.
+    (1) What it is: a ResNet adds a skip path around each block, y = ReLU(F(x) + x). The block only has to learn the difference F(x) from its input, and the gradient gets a direct route back, since ∂y/∂x = I + ∂F/∂x. That is what lets networks with 50+ layers train.
+    (2) What we ran: three versions on the same splits and training as the CNN: ResNet-S (same size as the CNN), ResNet-D (17 conv layers, 171k parameters), and the same deep net with the skips removed.
+    (3) Unseen load: every network scores about 0.99, so there was no room to improve.
+    (4) Unseen bearing: 0.52 to 0.57, no better than the CNN (0.62), and the same error as before (inner called ball, outer called inner).
+    (5) Training curve: the skips do their job, with about 6 times lower loss after 3 epochs. But the plain deep net still reaches the same accuracy, because 17 layers with batch-norm is not deep enough for it to fail.
+    (6) Takeaway: skip connections fix an optimisation problem. Our limit is the data, one bearing per fault, and no architecture change can fix that.</div>
+</section>
+
+<!-- ======================================================= 13 STUDIES -->
+<section class="slide" data-title="Data, size, cost">
+  <h1><span class="num">15</span>Data size, model size and cost</h1>
+  <p class="lede">More data from the same bearings, or a larger CNN, does not improve the unseen-bearing score.</p>
+  <div class="body" data-comp="studies" style="gap:30px">
+    <div class="col" style="width:500px; gap:6px">
+      <div style="font-size:22px; font-weight:650">Error vs amount of data</div>
+      <canvas class="lc" style="width:500px; height:440px"></canvas>
+      <div class="cap">Seconds of each training recording used. Solid = unseen load, dashed = unseen bearing.</div>
+    </div>
+    <div class="col" style="width:440px; gap:6px">
+      <div style="font-size:22px; font-weight:650">Error vs model size (CNN)</div>
+      <canvas class="ms" style="width:440px; height:440px"></canvas>
+      <div class="cap">1.8k → 84k parameters (width × 0.25 to × 2): flat.</div>
+    </div>
+    <div class="col grow" style="gap:6px">
+      <div style="font-size:22px; font-weight:650">Computational cost (laptop CPU)</div>
+      <table class="t timing"></table>
+      <div class="cap">Training on one fold (2,767 windows). SVM/RF prediction includes 0.62 ms of feature extraction. A window covers 170 ms, so all models run well faster than real time.</div>
+    </div>
+  </div>
+  <div class="notes">~1:00. Left: unseen-load scores stay ≥ 0.96 even with 0.8 s per recording; unseen-bearing scores do not improve with more data.
+    Middle: 47× more parameters, same scores. Right: the CNN is ~10× slower to train but ~15× faster to predict (no feature extraction).</div>
+</section>
+
+<!-- ======================================================= 14 LESSONS -->
+<section class="slide" data-title="Lessons">
+  <h1><span class="num">16</span>Conclusions</h1>
+  <div class="body" style="gap:30px; margin-top:16px">
+    <div class="col grow card" style="gap:6px"><h3 class="c-ball">Supported by the results</h3>
+      <ul class="tight">
+        <li>No train/test leakage (checked per recording)</li>
+        <li>Envelope peaks confirm the inner and outer race physics (12/12, 8/12)</li>
+        <li>CNN matches the feature baseline: 0.98 vs 0.99–1.00 (unseen load), 0.62 vs 0.50–0.62 (unseen bearing)</li>
+        <li>Stable across folds, data amount, model size and architecture (CNN, ResNet)</li>
+      </ul></div>
+    <div class="col grow card" style="gap:6px"><h3 class="accent">Limitations</h3>
+      <ul class="tight">
+        <li>One bearing per class: high CWRU accuracy may reflect bearing identity, not fault type</li>
+        <li>Weak envelope signature for ball faults (4/12)</li>
+        <li>Laboratory data with machined faults</li>
+        <li>CNN seed variation: to be reported</li>
+      </ul></div>
+    <div class="col grow card" style="gap:6px"><h3 class="gold">Lessons</h3>
+      <ul class="tight">
+        <li>Check results that look too good</li>
+        <li>The train/test split defines what a score means</li>
+        <li>Inspect the recording chain for artefacts</li>
+        <li>A 22k-parameter CNN learns features as useful as 27 hand-crafted ones, but no more general; a deeper ResNet does not change this</li>
+      </ul></div>
+  </div>
+  <div class="notes">~45 s. Main message: the CNN performs as well as the physics features, and both fail on new bearings. How the data is split determines what the score means.</div>
+</section>
+
+<!-- ======================================================= 15 FUTURE -->
+<section class="slide" data-title="Future work">
+  <h1><span class="num">17</span>Next steps</h1>
+  <div class="body" style="gap:40px; margin-top:20px">
+    <div class="col" style="width:820px; gap:16px">
+      <div class="card lg"><h3>More bearings</h3><p>Use datasets with several bearings per fault, so unseen-bearing testing is the standard test.</p></div>
+      <div class="card lg"><h3>Physics-informed input</h3><p>Use the envelope spectrum in shaft-speed orders as the CNN input, so defect peaks align at every speed.</p></div>
+      <div class="card lg"><h3>Domain adaptation and noise</h3><p>Align feature distributions across machines; test robustness with added noise.</p></div>
+    </div>
+    <div class="col grow" style="justify-content:center; align-items:center; gap:18px">
+      <div class="big-number accent" style="font-size:110px">Questions?</div>
+      <div class="muted" style="font-size:22px">Code, data checks and the 3D model are in the project folder.</div>
+    </div>
+  </div>
+  <div class="notes">~30 s. One line per idea, then questions. Backup slides follow (frequency derivation, per-fold scores, settings).</div>
+</section>
+
+<!-- ======================================================= BACKUP -->
+<section class="slide" data-title="Backup: kinematics">
+  <div class="kicker">Backup</div>
+  <h1>Where the defect frequencies come from</h1>
+  <div class="body" style="gap:50px; margin-top:10px">
+    <div class="col" style="width:700px; gap:4px">
+      <p class="small" style="margin:0">Rolling without slip, outer race fixed. Cage (ball centres) turns at</p>
+      $$f_c=\frac{f_r}{2}\left(1-\frac{d}{D}\cos\phi\right)$$
+      <p class="small" style="margin:0">Outer crack: $N_b$ balls pass a fixed point per cage turn:</p>
+      $$\text{BPFO}=N_b\,f_c$$
+      <p class="small" style="margin:0">Inner crack turns with the shaft, so balls pass it at the relative speed:</p>
+      $$\text{BPFI}=N_b\left(f_r-f_c\right)$$
+      <p class="small" style="margin:0">Ball spin relative to the cage; a crack on the ball hits both races once per spin:</p>
+      $$\text{BSF}=\frac{D}{2d}\,f_r\left(1-\frac{d^2}{D^2}\cos^2\phi\right),\qquad f_{\text{ball}}=2\,\text{BSF}$$
+    </div>
+    <div class="col grow" style="gap:12px">
+      <table class="t">
+        <tr><th>factor × $f_r$</th><th>formula</th><th>CWRU table</th></tr>
+        <tr><td>BPFO</td><td class="mono">3.585</td><td class="mono">3.5848</td></tr>
+        <tr><td>BPFI</td><td class="mono">5.415</td><td class="mono">5.4152</td></tr>
+        <tr><td>2·BSF</td><td class="mono">4.714</td><td class="mono">4.7135</td></tr>
+        <tr><td>FTF (cage)</td><td class="mono">0.398</td><td class="mono">0.3983</td></tr>
+      </table>
+      <div class="cap">CWRU lists 4.7135 as the "rolling element" frequency: that is 2·BSF. 6205-2RS JEM SKF drive-end bearing.</div>
+      <div class="callout" style="font-size:20px">At 1772 rpm: BPFO = 105.9 Hz → one tick every 9.4 ms → 18 ticks per 0.17 s window.</div>
+    </div>
+  </div>
+</section>
+
+<section class="slide" data-title="Backup: per-fold numbers">
+  <div class="kicker">Backup</div>
+  <h1>Per-fold macro-F1</h1>
+  <div class="body" data-comp="backupTables" style="gap:50px; margin-top:10px">
+    <div class="col grow"><div style="font-size:22px; font-weight:650; margin-bottom:8px">Unseen load (LOLO), 10 classes, by test load</div><table class="t lolo"></table>
+      <div class="cap">RF fold 3: 21 windows of Ball 0.021 called Ball 0.014. CNN errors: only between Ball sizes.</div></div>
+    <div class="col grow"><div style="font-size:22px; font-weight:650; margin-bottom:8px">Unseen bearing (LOSO), 4 classes, mean of 4 loads</div><table class="t loso"></table>
+      <div class="cap">Unseen 0.021 in: CNN macro-F1 is exactly 0.417 on all 4 loads, and at every model width but one: a systematic type shift, not noise.</div></div>
+  </div>
+</section>
+
+<section class="slide" data-title="Backup: settings">
+  <div class="kicker">Backup</div>
+  <h1>Settings and software</h1>
+  <div class="body" style="gap:50px; margin-top:10px">
+    <div class="col grow">
+      <table class="t">
+        <tr><th>item</th><th>value</th></tr>
+        <tr><td>Window / stride</td><td>2048 / 1024 train, 2048 val + test</td></tr>
+        <tr><td>Validation</td><td>last 20 % of each training recording</td></tr>
+        <tr><td>Low-pass</td><td>5 kHz, Butterworth n = 8, zero-phase</td></tr>
+        <tr><td>Envelope band</td><td>2–5 kHz, Hilbert</td></tr>
+        <tr><td>SVM</td><td>RBF, C and γ tuned on validation</td></tr>
+        <tr><td>Random forest</td><td>300 trees, class-balanced</td></tr>
+        <tr><td>CNN</td><td>4 blocks (16/32/64/64), GAP, dropout 0.3</td></tr>
+        <tr><td>Training</td><td>Adam 1e-3, batch 64, ≤ 40 epochs, seed 492</td></tr>
+      </table>
+    </div>
+    <div class="col grow">
+      <table class="t">
+        <tr><th>software</th><th>version</th></tr>
+        <tr><td>Python</td><td>3.15.2</td></tr><tr><td>NumPy / SciPy</td><td>2.5.5 / 1.18.1</td></tr>
+        <tr><td>pandas</td><td>3.1.1</td></tr><tr><td>scikit-learn</td><td>1.9.1</td></tr>
+        <tr><td>PyTorch (CPU)</td><td>2.15.0</td></tr><tr><td>three.js (3D demo)</td><td>r147</td></tr>
+      </table>
+      <div class="cap" style="margin-top:14px">CPU: AMD Zen 2 laptop, 8 threads. All splits checked by <span class="mono">src/sanity_checks.py</span>.</div>
+    </div>
+  </div>
+</section>
+
+</div><!-- /stage -->
+
+<div id="hud"><div class="prog"></div></div>
+<div id="nav" class="no-print"><button id="prev" title="back (←)">‹</button><button id="next" title="next (→)">›</button></div>
+<div id="count"></div>
+<div id="timer">0:00</div>
+<div id="notes-panel"><h4>Speaker notes</h4><div class="txt"></div></div>
+<div id="help">→ next · N notes · T timer · F full screen · P print</div>
+
+<script src="lib/tex.js?v=19"></script>
+<script src="deck_data.js?v=19"></script>
+<script src="deck.js?v=19"></script>
+</body>
+</html>

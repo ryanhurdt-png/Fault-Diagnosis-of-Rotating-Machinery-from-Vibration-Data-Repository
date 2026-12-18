@@ -1,0 +1,4 @@
+model,train_s,train_s_excl_features,predict_ms_per_window,predict_ms_per_window_excl_features,params,single_window_latency_ms,epochs,fold,n_train_windows,n_test_windows,feature_ms_per_window,cpu,torch_threads
+SVM,1.7327790030546613,0.027948700000706594,0.6470791525424505,0.03094966101590386,,,,1,2767,590,0.6161294915265467,"AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD",8
+RF,2.13762210305204,0.4327917999980855,0.6965813559348798,0.08045186440833307,,,,1,2767,590,0.6161294915265467,"AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD",8
+CNN,18.39483299999847,18.39483299999847,0.03805728812980213,0.03805728812980213,22170.0,0.4502440000214847,40.0,1,2767,590,0.6161294915265467,"AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD",8

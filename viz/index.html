@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bearing CNN – 3D</title>
+<!--
+  3D view of OUR 1D CNN (src/cnn.py) for bearing fault diagnosis.
+  Works offline: three.js r147 is in lib/, the data is in activations.js
+  (written by  python -I src/export_viz_data.py ). Just double-click this file.
+
+  Controls: drag = orbit, scroll = zoom, right-drag = pan
+            Left/Right arrows (or Back/Next) = step through the network
+            1-4 = switch example clip, click a layer = info panel
+-->
+<style>
+  :root { --bg:#0b0d12; --ink:#eef0f5; --ink2:#a8afbf; --line:#3a4153; --accent:#fe9f6d; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink);
+               font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow:hidden; }
+  canvas { display:block; }
+  .bar { position:fixed; display:flex; gap:10px; align-items:center; z-index:2; }
+  #classbar { top:18px; left:50%; transform:translateX(-50%); }
+  #stepbar  { bottom:24px; right:24px; }
+  button { font:inherit; font-size:20px; padding:10px 18px; border-radius:10px; cursor:pointer;
+           color:var(--ink); background:#171b25; border:1px solid var(--line); }
+  button:hover { border-color:#6b7488; }
+  button.active { background:#2a1f2a; border-color:var(--accent); color:#fff; }
+  #stageName { font-size:20px; color:var(--ink2); min-width:170px; text-align:center; }
+  #caption { position:fixed; left:50%; bottom:96px; transform:translateX(-50%); width:min(1200px, 88vw);
+             text-align:center; font-size:23px; line-height:1.4; text-shadow:0 2px 12px #000; z-index:2;
+             pointer-events:none; }
+  #banner { position:fixed; top:84px; left:50%; transform:translateX(-50%); z-index:3; font-size:22px;
+            font-weight:700; letter-spacing:.04em; color:#1b1306; background:#fab219; padding:8px 18px;
+            border-radius:8px; }
+  #panel { position:fixed; top:90px; right:24px; width:340px; z-index:3; background:#141822ee;
+           border:1px solid var(--line); border-radius:12px; padding:18px 20px; font-size:18px; line-height:1.45; }
+  #panel h2 { margin:0 0 4px; font-size:24px; }
+  #panel .shape { color:var(--accent); font-size:22px; font-weight:600; margin-bottom:8px; }
+  #panel .note { color:var(--ink2); font-size:15px; margin-top:8px; }
+  #panel button { position:absolute; top:10px; right:10px; font-size:16px; padding:4px 10px; }
+  #source { position:fixed; left:20px; bottom:20px; font-size:14px; color:var(--ink2); z-index:2; }
+  #replay { font-size:16px; padding:6px 12px; }
+  #nodata { position:fixed; inset:0; z-index:5; background:var(--bg); display:flex; flex-direction:column;
+            justify-content:center; align-items:center; font-size:24px; text-align:center; padding:40px; }
+  #nodata[hidden] { display:none; }
+</style>
+</head>
+<body>
+<div id="banner" hidden>ILLUSTRATIVE – untrained model</div>
+<div id="classbar" class="bar"></div>
+<div id="caption"></div>
+<div id="stepbar" class="bar">
+  <button id="replay" hidden title="Replay the convolution animation">▶ Replay</button>
+  <button id="overviewBtn">Overview</button>
+  <button id="backBtn">◀ Back</button>
+  <span id="stageName"></span>
+  <button id="nextBtn">Next ▶</button>
+</div>
+<div id="panel" hidden><button id="panelClose">✕</button><h2></h2><div class="shape"></div><div class="desc"></div><div class="note"></div></div>
+<div id="source"></div>
+<div id="nodata" hidden>No data found.<br>Run <code>python -I src/export_viz_data.py</code> to create viz/activations.js.</div>
+
+<script src="lib/three.min.js"></script>
+<script src="lib/OrbitControls.js"></script>
+<script src="activations.js"></script>
+<script>
+"use strict";
+const D = window.VIZ_DATA;
+if (!D) { document.getElementById("nodata").hidden = false; throw new Error("activations.js missing"); }
+if (!D.trained) document.getElementById("banner").hidden = false;
+
+// ------------------------------------------------------------------ settings
+const INPUT_LEN = 36;        // on-screen length of the input waveform
+const LEN = n => 1.6 * Math.sqrt(n);  // on-screen strip length for n time steps (sqrt keeps it readable)
+const DZ = 0.42;             // spacing between strips (one strip per filter)
+const STRIP_W = 0.3;         // strip thickness
+const GAP_X = 5;             // space between layers
+const CONV_ANIM_SECONDS = 12;
+
+// Heat colour: dark (quiet) -> bright warm (strong). Magma-like stops.
+const STOPS = [[0, "#1b1830"], [0.2, "#3b0f70"], [0.45, "#8c2981"], [0.65, "#de4968"], [0.82, "#fe9f6d"], [1, "#fcfdbf"]]
+  .map(([t, c]) => [t, new THREE.Color(c)]);
+function heat(v, out = new THREE.Color()) {
+  v = Math.min(1, Math.max(0, v));
+  for (let i = 1; i < STOPS.length; i++) {
+    if (v <= STOPS[i][0]) {
+      const [t0, c0] = STOPS[i - 1], [t1, c1] = STOPS[i];
+      return out.copy(c0).lerp(c1, (v - t0) / (t1 - t0));
+    }
+  }
+  return out.copy(STOPS[STOPS.length - 1][1]);
+}
+
+// ------------------------------------------------------------- scene basics
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color("#0b0d12");
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 2000);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+const sun = new THREE.DirectionalLight(0xffffff, 0.55);
+sun.position.set(-30, 60, 40);
+scene.add(sun);
+
+// Text label drawn on a canvas, shown as a sprite that always faces the camera.
+function textSprite(text, height = 1.6, color = "#eef0f5") {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024; canvas.height = 160;
+  const tex = new THREE.CanvasTexture(canvas);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  sprite.setText = (t, c = color) => {
+    const g = canvas.getContext("2d");
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    g.font = "600 104px system-ui, Segoe UI, sans-serif";
+    g.fillStyle = c; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(t, canvas.width / 2, canvas.height / 2);
+    tex.needsUpdate = true;
+  };
+  sprite.setText(text);
+  sprite.scale.set(height * canvas.width / canvas.height, height, 1);
+  return sprite;
+}
+
+// White/grey wireframe box outline.
+function wireBox(w, h, d, x, y, z) {
+  const line = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(w, h, d)),
+    new THREE.LineBasicMaterial({ color: 0xc9cfdc, transparent: true, opacity: 0.35 }));
+  line.position.set(x, y, z);
+  return line;
+}
+
+// Invisible box used only to detect mouse clicks on a layer.
+function hitBox(w, h, d, x, y, z, layer) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+  m.position.set(x, y, z);
+  m.userData.layer = layer;
+  return m;
+}
+
+// Every drawn layer becomes a "group": its objects, x-extent and depth.
+const groups = {};      // id -> {objects, materials, x0, len, depth, ...}
+const hitBoxes = [];
+const dummy = new THREE.Object3D();
+const tmpColor = new THREE.Color();
+let example = 0;        // which example clip is shown (0-3)
+
+function addGroup(id, layer, objects, x0, len, depth, extra = {}) {
+  const g = { id, layer, objects, x0, len, depth, ...extra };
+  objects.forEach(o => scene.add(o));
+  g.materials = objects.map(o => o.material);
+  g.baseOpacity = g.materials.map(m => (m.opacity === undefined ? 1 : m.opacity));
+  groups[id] = g;
+  return g;
+}
+
+// ------------------------------------------------------------ 1. input ribbon
+const layerById = Object.fromEntries(D.layers.map(l => [l.id, l]));
+const N_IN = D.examples[0].input.length;
+const RIBBON_H = 4, RIBBON_W = 2.4;
+const ribbonGeo = new THREE.BufferGeometry();
+ribbonGeo.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(N_IN * 2 * 3), 3));
+ribbonGeo.setAttribute("color", new THREE.Float32BufferAttribute(new Float32Array(N_IN * 2 * 3), 3));
+const ribbonIdx = [];
+for (let i = 0; i < N_IN - 1; i++) { const a = 2 * i; ribbonIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+ribbonGeo.setIndex(ribbonIdx);
+const ribbon = new THREE.Mesh(ribbonGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, opacity: 1 }));
+const centreGeo = new THREE.BufferGeometry();
+centreGeo.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(N_IN * 3), 3));
+const centreLine = new THREE.Line(centreGeo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }));
+const inputY = RIBBON_H + 0.5;  // ribbon sits above the floor so it reads as a wave
+function paintInput() {
+  const w = D.examples[example].input, pos = ribbonGeo.attributes.position, col = ribbonGeo.attributes.color;
+  for (let i = 0; i < N_IN; i++) {
+    const x = (i / (N_IN - 1)) * INPUT_LEN, y = inputY + w[i] * RIBBON_H;
+    pos.setXYZ(2 * i, x, y, -RIBBON_W / 2); pos.setXYZ(2 * i + 1, x, y, RIBBON_W / 2);
+    heat(0.15 + 0.85 * Math.abs(w[i]), tmpColor);
+    col.setXYZ(2 * i, tmpColor.r, tmpColor.g, tmpColor.b); col.setXYZ(2 * i + 1, tmpColor.r, tmpColor.g, tmpColor.b);
+    centreGeo.attributes.position.setXYZ(i, x, y, 0);
+  }
+  pos.needsUpdate = col.needsUpdate = centreGeo.attributes.position.needsUpdate = true;
+}
+{
+  const lbl = textSprite("Input"); lbl.position.set(INPUT_LEN / 2, inputY + RIBBON_H + 2.2, 0);
+  const wire = wireBox(INPUT_LEN, 2 * RIBBON_H + 0.6, RIBBON_W + 0.6, INPUT_LEN / 2, inputY, 0);
+  addGroup("input", layerById.input, [ribbon, centreLine, lbl, wire], 0, INPUT_LEN, RIBBON_W, { cy: inputY });
+  hitBoxes.push(hitBox(INPUT_LEN, 2 * RIBBON_H + 1, 4, INPUT_LEN / 2, inputY, 0, layerById.input));
+}
+
+// ------------------------------------------------- 2. conv / pool strip stacks
+// One InstancedMesh per layer: channels x cells boxes, coloured and raised by activation.
+const cellGeo = new THREE.BoxGeometry(1, 1, 1);
+let x = INPUT_LEN + GAP_X;
+const stackOrder = [];
+for (const layer of D.layers.filter(l => l.type === "conv" || l.type === "pool")) {
+  const [C, L] = layer.shape, n = layer.display_len, len = LEN(L), depth = C * DZ;
+  const mesh = new THREE.InstancedMesh(cellGeo, new THREE.MeshLambertMaterial({ transparent: true, opacity: 1 }), C * n);
+  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(C * n * 3), 3);
+  const lbl = textSprite(layer.name, layer.type === "conv" ? 1.6 : 1.2, layer.type === "conv" ? "#eef0f5" : "#a8afbf");
+  lbl.position.set(x + len / 2, 3.4, -depth / 2 - 0.6);
+  const wire = wireBox(len, 1.7, depth + 0.2, x + len / 2, 0.85, 0);
+  const g = addGroup(layer.id, layer, [mesh, lbl, wire], x, len, depth, { mesh, C, n, cellW: len / n });
+  hitBoxes.push(hitBox(len, 2.5, depth + 0.4, x + len / 2, 1, 0, layer));
+  stackOrder.push(g);
+  x += len + GAP_X;
+}
+// value v (0..1) of channel c, cell i -> one box. brightOverride: used by the conv-1 animation.
+function setCell(g, c, i, v, brightOverride) {
+  const h = 0.12 + 1.4 * v;
+  dummy.position.set(g.x0 + (i + 0.5) * g.cellW, h / 2, (c - (g.C - 1) / 2) * DZ);
+  dummy.scale.set(g.cellW * 0.86, h, STRIP_W);
+  dummy.updateMatrix();
+  g.mesh.setMatrixAt(c * g.n + i, dummy.matrix);
+  if (brightOverride !== undefined) tmpColor.set(brightOverride); else heat(v, tmpColor);
+  g.mesh.setColorAt(c * g.n + i, tmpColor);
+}
+function paintStack(g, revealUpTo = Infinity, highlightCol = -1) {
+  const vals = g.layer.values[example];
+  for (let c = 0; c < g.C; c++) for (let i = 0; i < g.n; i++) {
+    const v = vals[c * g.n + i] / 255;
+    if (i === highlightCol) setCell(g, c, i, Math.max(v, 0.35), v > 0.15 ? "#ffffff" : "#8fa3c8");
+    else setCell(g, c, i, i <= revealUpTo ? v : 0);
+  }
+  g.mesh.instanceMatrix.needsUpdate = true;
+  g.mesh.instanceColor.needsUpdate = true;
+}
+
+// --------------------------------------------- 3. global average pool (cubes)
+const gapLayer = layerById.gap, G = gapLayer.shape[0];
+const lastStack = stackOrder[stackOrder.length - 1];
+const gapX = x;
+const gapMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ transparent: true, opacity: 1 }), G);
+gapMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(G * 3), 3);
+const gapZ = k => (k - (G - 1) / 2) * DZ;
+function paintGap() {
+  const vals = gapLayer.values[example];
+  for (let k = 0; k < G; k++) {
+    const s = 0.22 + 0.16 * vals[k];
+    dummy.position.set(gapX, 0.6, gapZ(k)); dummy.scale.set(s, s, s); dummy.updateMatrix();
+    gapMesh.setMatrixAt(k, dummy.matrix);
+    gapMesh.setColorAt(k, heat(vals[k], tmpColor));
+  }
+  gapMesh.instanceMatrix.needsUpdate = gapMesh.instanceColor.needsUpdate = true;
+}
+{
+  const lbl = textSprite("GAP", 1.3, "#a8afbf"); lbl.position.set(gapX, 3.4, -G * DZ / 2 - 0.6);
+  const wire = wireBox(0.8, 1.2, G * DZ + 0.3, gapX, 0.6, 0);
+  addGroup("gap", gapLayer, [gapMesh, lbl, wire], gapX - 0.4, 0.8, G * DZ);
+  hitBoxes.push(hitBox(1.5, 2.5, G * DZ + 0.4, gapX, 1, 0, gapLayer));
+}
+x += GAP_X * 3;
+
+// --------------------------------------------------- 4. output nodes + votes
+const fcLayer = layerById.fc, K = D.classes.length, outX = x;
+const nodeZ = c => (c - (K - 1) / 2) * 6;
+const nodes = [], bars = [], nodeLabels = [];
+const outObjects = [];
+for (let c = 0; c < K; c++) {
+  const node = new THREE.Mesh(new THREE.SphereGeometry(0.9, 32, 16), new THREE.MeshBasicMaterial({ transparent: true, opacity: 1 }));
+  node.position.set(outX, 1, nodeZ(c));
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(1, 0.45, 0.45), new THREE.MeshBasicMaterial({ transparent: true, opacity: 1 }));
+  const label = textSprite(D.classes[c], 2.4);
+  label.position.set(outX + 8.5, 3.6, nodeZ(c));
+  nodes.push(node); bars.push(bar); nodeLabels.push(label);
+  outObjects.push(node, bar, label);
+}
+// 64 x K lines: cube k -> node c, coloured by how much cube k adds to class c's vote.
+const voteGeo = new THREE.BufferGeometry();
+const votePos = new Float32Array(G * K * 2 * 3), voteCol = new Float32Array(G * K * 2 * 3);
+for (let k = 0; k < G; k++) for (let c = 0; c < K; c++) {
+  const j = (k * K + c) * 6;
+  votePos.set([gapX + 0.2, 0.6, gapZ(k), outX - 0.9, 1, nodeZ(c)], j);
+}
+voteGeo.setAttribute("position", new THREE.BufferAttribute(votePos, 3));
+voteGeo.setAttribute("color", new THREE.BufferAttribute(voteCol, 3));
+const votes = new THREE.LineSegments(voteGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 }));
+outObjects.push(votes);
+function paintOutput() {
+  const ex = D.examples[example], contrib = fcLayer.contrib[example];
+  for (let c = 0; c < K; c++) {
+    const p = ex.probs[c];
+    nodes[c].material.color.copy(heat(0.1 + 0.9 * p, tmpColor));
+    nodes[c].scale.setScalar(0.6 + 0.7 * p);
+    bars[c].scale.x = Math.max(0.05, 6 * p);
+    bars[c].position.set(outX + 2.2 + 3 * p, 1, nodeZ(c));
+    bars[c].material.color.copy(heat(0.1 + 0.9 * p, tmpColor));
+    nodeLabels[c].setText(`${D.classes[c]}  ${Math.round(100 * p)}%`, c === ex.pred ? "#ffffff" : "#8d94a6");
+  }
+  for (let k = 0; k < G; k++) for (let c = 0; c < K; c++) {
+    const v = contrib[c][k];   // >0 votes for class c, <0 votes against
+    if (v > 0) heat(Math.min(1, 0.15 + v * 1.6), tmpColor); else tmpColor.set("#0b0d12").lerp(new THREE.Color("#3a4a6a"), Math.min(1, -v * 2));
+    const j = (k * K + c) * 6;
+    voteCol.set([tmpColor.r, tmpColor.g, tmpColor.b, tmpColor.r, tmpColor.g, tmpColor.b], j);
+  }
+  voteGeo.attributes.color.needsUpdate = true;
+}
+{
+  const lbl = textSprite("Softmax", 1.3, "#a8afbf"); lbl.position.set(outX, 4.6, nodeZ(0) - 3);
+  addGroup("fc", fcLayer, [...outObjects, lbl], gapX, outX + 15 - gapX, K * 6);
+  hitBoxes.push(hitBox(3, 3, K * 6 + 2, outX, 1, 0, fcLayer));
+}
+hitBoxes.forEach(h => scene.add(h));
+
+// --------------------------- connectors: grey lines showing the data shrink
+{
+  const pts = [];
+  const order = [groups.input, ...stackOrder, groups.gap];
+  for (let i = 0; i < order.length - 1; i++) {
+    const a = order[i], b = order[i + 1];
+    for (const s of [-1, 1]) pts.push(a.x0 + a.len, 0, s * a.depth / 2, b.x0, 0, s * b.depth / 2);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+  scene.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x4a5266, transparent: true, opacity: 0.6 })));
+}
+
+// --------------------------------- conv-1 animation: a window slides along
+// the input; the matching cell column in Conv 1 lights up as it passes.
+const conv1 = groups["block1.relu"];
+const conv1Shrink = conv1.layer.shape[1] / conv1.n;     // real outputs per displayed cell
+const slider = new THREE.Mesh(new THREE.BoxGeometry(1, 2 * RIBBON_H + 0.8, RIBBON_W + 0.9),
+  new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.16, depthWrite: false }));
+const sliderEdge = new THREE.LineSegments(new THREE.EdgesGeometry(slider.geometry), new THREE.LineBasicMaterial({ color: 0xffffff }));
+slider.add(sliderEdge);
+const beamGeo = new THREE.BufferGeometry();
+beamGeo.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(6), 3));
+const beam = new THREE.Line(beamGeo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 }));
+slider.visible = beam.visible = false;
+scene.add(slider, beam);
+let anim = null;   // {start} while playing
+function startConvAnim() { anim = { start: performance.now(), col: -2 }; slider.visible = beam.visible = true; }
+function stopConvAnim() { anim = null; slider.visible = beam.visible = false; paintStack(conv1); }
+function updateConvAnim(now) {
+  const p = (now - anim.start) / (CONV_ANIM_SECONDS * 1000);
+  if (p >= 1) { stopConvAnim(); return; }
+  const col = Math.floor(p * conv1.n);
+  if (col === anim.col) return;
+  anim.col = col;
+  paintStack(conv1, col - 1, col);
+  // input samples seen by this output cell: start = stride*pos - padding, width = kernel
+  const { kernel, stride, padding } = D.conv1, pos = col * conv1Shrink;
+  const s0 = Math.max(0, stride * pos - padding), s1 = Math.min(D.window, stride * (pos + conv1Shrink - 1) - padding + kernel);
+  const xa = (s0 / D.window) * INPUT_LEN, xb = (s1 / D.window) * INPUT_LEN;
+  slider.position.set((xa + xb) / 2, inputY, 0);
+  slider.scale.x = Math.max(0.3, xb - xa);
+  const colX = conv1.x0 + (col + 0.5) * conv1.cellW;
+  beamGeo.attributes.position.array.set([(xa + xb) / 2, inputY - RIBBON_H - 0.4, 0, colX, 1.6, 0]);
+  beamGeo.attributes.position.needsUpdate = true;
+}
+
+// ------------------------------------------------------------------ stages
+// Captions: what each layer computes, its output shape and its receptive field (RF, input samples per output value).
+const pool = (shape, rf) => `Max-pool, size 2, stride 2: p[t] = max(y[2t], y[2t+1]). Halves the length, no parameters. Output ${shape}, RF ${rf} samples.`;
+const STAGES = [
+  { id: null, name: "Overview", caption: "1D CNN, 4 classes: input 1 × 2048 → 4 blocks of conv, batch-norm, ReLU, max-pool → global average pool → linear + softmax. Colour = activation value." },
+  { id: "input", name: "Input", caption: "Input x[n]: 2048 samples at 12 kHz (0.17 s), z-scored per window (mean 0, std 1). Shape 1 × 2048." },
+  { id: "block1.relu", name: "Conv 1", caption: "Conv 1: 16 kernels, K = 64, stride 8, padding 28. Each output is the dot product of a kernel with 64 input samples, then batch-norm and ReLU. Output 16 × 256, RF 64 samples.", anim: true },
+  { id: "block1.pool", name: "Pool 1", caption: pool("16 × 128", 72) },
+  { id: "block2.relu", name: "Conv 2", caption: "Conv 2: 32 kernels of size 3 × 16 (3 time steps across all 16 input channels), padding 1, then batch-norm and ReLU. Output 32 × 128, RF 104 samples." },
+  { id: "block2.pool", name: "Pool 2", caption: pool("32 × 64", 120) },
+  { id: "block3.relu", name: "Conv 3", caption: "Conv 3: 64 kernels of size 3 × 32, padding 1, then batch-norm and ReLU. Output 64 × 64, RF 184 samples (15 ms)." },
+  { id: "block3.pool", name: "Pool 3", caption: pool("64 × 32", 216) },
+  { id: "block4.relu", name: "Conv 4", caption: "Conv 4: 64 kernels of size 3 × 64, padding 1, then batch-norm and ReLU. Output 64 × 32, RF 344 samples (29 ms), about 3 outer-race impact periods." },
+  { id: "block4.pool", name: "Pool 4", caption: pool("64 × 16", "408 (34 ms)") },
+  { id: "gap", name: "GAP", caption: "Global average pooling: g_c = mean over t of p_c[t]. 64 × 16 → 64 values, one per channel, independent of where in the window a pattern occurs." },
+  { id: "fc", name: "Output", caption: "Linear layer z = W g + b (4 × 64 weights + 4 biases), then softmax P(k) = exp(z_k) / Σ_j exp(z_j). Prediction = class with the highest P(k)." },
+];
+// what to show at full brightness in each stage (others are dimmed)
+const FOCUS = { gap: ["block4.pool", "gap"], fc: ["gap", "fc"], "block1.relu": ["input", "block1.relu"] };
+let stage = 0;
+
+function setDim(focusIds) {
+  for (const g of Object.values(groups)) {
+    const on = !focusIds || focusIds.includes(g.id);
+    g.materials.forEach((m, i) => { m.opacity = on ? g.baseOpacity[i] : g.baseOpacity[i] * 0.12; m.depthWrite = on; });
+  }
+}
+
+// Camera flight: smooth ease from the current view to the stage's view.
+let flight = null;
+function viewFor(ids, overview = false) {
+  let x0 = Infinity, x1 = -Infinity, depth = 0;
+  for (const id of ids) { const g = groups[id]; x0 = Math.min(x0, g.x0); x1 = Math.max(x1, g.x0 + g.len); depth = Math.max(depth, g.depth); }
+  // distance so the layer(s) fill the screen width (and depth fits the height)
+  const cx = (x0 + x1) / 2, w = Math.max(x1 - x0, 8);
+  const cy = Math.max(...ids.map(id => groups[id].cy || 1));
+  const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  let d = 1.15 * Math.max((w / 2) / (tanV * camera.aspect), (depth * 0.75) / tanV) + 4;
+  // overview: from the front-left so the layers recede to the right; stage: head-on, looking down ~35 degrees
+  const dir = overview ? new THREE.Vector3(-0.5, 0.45, 0.74).normalize() : new THREE.Vector3(0, 0.55, 0.83).normalize();
+  if (overview) d *= 0.8;
+  const target = new THREE.Vector3(cx, cy, 0);
+  const pos = target.clone().addScaledVector(dir, d);
+  if (overview) { target.x -= 0.15 * w; pos.x -= 0.15 * w; }   // the near (left) end looks bigger: shift view left
+  return { target, pos };
+}
+function flyTo(view, seconds = 1.4) {
+  flight = { t0: performance.now(), dur: seconds * 1000, fromPos: camera.position.clone(), fromTarget: controls.target.clone(), ...view };
+}
+
+function goToStage(i) {
+  stage = Math.max(0, Math.min(STAGES.length - 1, i));
+  const s = STAGES[stage];
+  const focus = s.id ? (FOCUS[s.id] || [s.id]) : null;
+  setDim(focus);
+  flyTo(viewFor(focus || Object.keys(groups), !focus));
+  document.getElementById("caption").textContent = s.caption;
+  document.getElementById("stageName").textContent = `${s.name}  ·  ${stage + 1}/${STAGES.length}`;
+  document.getElementById("replay").hidden = !s.anim;
+  if (s.anim) startConvAnim(); else if (anim) stopConvAnim();
+}
+
+// ------------------------------------------------------------ class buttons
+function setExample(e) {
+  example = e;
+  paintInput();
+  stackOrder.forEach(g => paintStack(g));
+  paintGap();
+  paintOutput();
+  if (anim) startConvAnim();
+  document.querySelectorAll("#classbar button").forEach((b, i) => b.classList.toggle("active", i === e));
+  const ex = D.examples[e];
+  document.getElementById("source").textContent =
+    `${D.trained ? "Trained model" : "Untrained model"} · test clip: file ${ex.file_id}, ${D.test_load_hp} HP (load not used in training)`;
+}
+D.examples.forEach((ex, i) => {
+  const b = document.createElement("button");
+  b.textContent = ex.label;
+  b.onclick = () => setExample(i);
+  document.getElementById("classbar").appendChild(b);
+});
+
+// --------------------------------------------------------- side info panel
+const panel = document.getElementById("panel");
+function describe(layer) {
+  const k = D.conv1;
+  const CIN = { "block2.relu": 16, "block3.relu": 32, "block4.relu": 64 };
+  if (layer.type === "input") return "z-scored window: x̃[n] = (x[n] − μ) / σ, 2048 samples at 12 kHz.";
+  if (layer.id === "block1.relu") return `${layer.shape[0]} kernels, K = ${k.kernel} (${(1000 * k.kernel / D.fs).toFixed(1)} ms), stride ${k.stride}, then batch-norm and ReLU. Parameters: ${layer.shape[0]} × ${k.kernel} + ${layer.shape[0]} = ${(layer.shape[0] * (k.kernel + 1)).toLocaleString()}.`;
+  if (layer.type === "conv") {
+    const cin = CIN[layer.id], cout = layer.shape[0];
+    return `${cout} kernels of size 3 × ${cin}, padding 1, then batch-norm and ReLU. Parameters: ${cout}(3 × ${cin} + 1) = ${(cout * (3 * cin + 1)).toLocaleString()}.`;
+  }
+  if (layer.type === "pool") return "Max-pool, size 2, stride 2: keeps the larger of each pair and halves the length. No parameters; in backpropagation the gradient goes only to the maximum.";
+  if (layer.type === "gap") return "Global average pooling: mean of each channel over time, one value per channel. No parameters.";
+  const nc = layer.shape[0];
+  return `Linear layer z = W g + b, W is ${nc} × 64 (${(nc * 65).toLocaleString()} parameters). Softmax converts the ${nc} scores into probabilities that sum to 1.`;
+}
+function showPanel(layer) {
+  panel.querySelector("h2").textContent = layer.name;
+  panel.querySelector(".shape").textContent = "Output: " + layer.shape.join(" × ");
+  panel.querySelector(".desc").textContent = describe(layer);
+  panel.querySelector(".note").textContent = layer.display_len && layer.display_len < layer.shape[1]
+    ? `Shown with ${layer.display_len} cells per strip (max of each ${layer.shape[1] / layer.display_len}).` : "";
+  panel.hidden = false;
+}
+document.getElementById("panelClose").onclick = () => (panel.hidden = true);
+// A click (not a drag) on a layer opens its panel.
+const raycaster = new THREE.Raycaster(), mouse = new THREE.Vector2();
+let downAt = null;
+renderer.domElement.addEventListener("pointerdown", e => (downAt = [e.clientX, e.clientY]));
+renderer.domElement.addEventListener("pointerup", e => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+  mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  raycaster.setFromCamera(mouse, camera);
+  const hit = raycaster.intersectObjects(hitBoxes)[0];
+  if (hit) showPanel(hit.object.userData.layer); else panel.hidden = true;
+});
+
+// ------------------------------------------------------------ step controls
+document.getElementById("nextBtn").onclick = () => goToStage(stage + 1);
+document.getElementById("backBtn").onclick = () => goToStage(stage - 1);
+document.getElementById("overviewBtn").onclick = () => goToStage(0);
+document.getElementById("replay").onclick = () => startConvAnim();
+addEventListener("keydown", e => {
+  if (e.key === "ArrowRight" || e.key === "PageDown") goToStage(stage + 1);       // PageDown/Up: presenter clickers
+  else if (e.key === "ArrowLeft" || e.key === "PageUp") goToStage(stage - 1);
+  else if (e.key >= "1" && e.key <= String(D.examples.length)) setExample(Number(e.key) - 1);
+});
+// Shift the rendered picture up by 12% of the screen so the caption never covers the network.
+function fitScreen() {
+  camera.aspect = innerWidth / innerHeight;
+  camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.12, innerWidth, innerHeight);
+  renderer.setSize(innerWidth, innerHeight);
+}
+addEventListener("resize", fitScreen);
+fitScreen();
+
+// -------------------------------------------------------------- main loop
+function frame(now) {
+  if (flight) {
+    const t = Math.min(1, (now - flight.t0) / flight.dur), e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    camera.position.lerpVectors(flight.fromPos, flight.pos, e);
+    controls.target.lerpVectors(flight.fromTarget, flight.target, e);
+    if (t >= 1) flight = null;
+  }
+  if (anim) updateConvAnim(now);
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+const start = viewFor(Object.keys(groups), true);
+camera.position.copy(start.pos); controls.target.copy(start.target);
+setExample(D.examples.length - 1);  // open on the last clip (outer race): clearest ticks
+goToStage(0);
+requestAnimationFrame(frame);
+window.__viz = { goToStage, setExample, groups, camera, controls, THREE, get stage() { return stage; } };  // handy for debugging
+</script>
+</body>
+</html>

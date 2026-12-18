@@ -1,0 +1,35 @@
+split,fold,test_load_hp,model,params,val_macro_f1,acc,macro_f1,bal_acc,type_acc,top_features,test_size_in
+LOLO,0,0.0,SVM,"{'C': 1, 'gamma': 'scale'}",1.0,0.9982142857142857,0.9974052779006339,0.9965517241379309,0.9982142857142857,,
+LOLO,0,0.0,RF,"{'min_samples_leaf': 1, 'max_features': 'sqrt'}",1.0,0.9982142857142857,0.9983049630108454,0.9983050847457626,1.0,"log_rms, band_00-05, band_35-40, band_40-45, shape",
+LOLO,1,1.0,SVM,"{'C': 1, 'gamma': 'scale'}",1.0,1.0,1.0,1.0,1.0,,
+LOLO,1,1.0,RF,"{'min_samples_leaf': 1, 'max_features': 'sqrt'}",1.0,1.0,1.0,1.0,1.0,"log_rms, band_35-40, band_40-45, shape, log_p2p",
+LOLO,2,2.0,SVM,"{'C': 1, 'gamma': 'scale'}",1.0,1.0,1.0,1.0,1.0,,
+LOLO,2,2.0,RF,"{'min_samples_leaf': 1, 'max_features': 'sqrt'}",1.0,1.0,1.0,1.0,1.0,"log_rms, band_35-40, band_40-45, shape, band_00-05",
+LOLO,3,3.0,SVM,"{'C': 1, 'gamma': 'scale'}",1.0,0.9983079526226735,0.9983049630108454,0.9983050847457626,1.0,,
+LOLO,3,3.0,RF,"{'min_samples_leaf': 1, 'max_features': 'sqrt'}",1.0,0.9644670050761421,0.9632426017948529,0.964406779661017,1.0,"log_rms, band_35-40, band_40-45, shape, log_p2p",
+LEAKY_random,LEAKY,,SVM,"{'C': 1, 'gamma': 'scale'}",,1.0,1.0,1.0,1.0,,
+LEAKY_random,LEAKY,,RF,"{'max_features': 'sqrt', 'min_samples_leaf': 1}",,1.0,1.0,1.0,1.0,,
+LOSO,LOSO_s007_L0,0.0,SVM,"{'C': 1, 'gamma': 'scale'}",1.0,0.8446601941747572,0.7828580930340896,0.7767387492694331,,,0.007
+LOSO,LOSO_s007_L0,0.0,RF,"{'min_samples_leaf': 1, 'max_features': 'sqrt'}",1.0,1.0,1.0,1.0,,,0.007
+LOSO,LOSO_s007_L1,1.0,SVM,"{'C': 1, 'gamma': 'scale'}",1.0,0.847457627118644,0.8443320016353724,0.847457627118644,,,0.007
+LOSO,LOSO_s007_L1,1.0,RF,"{'min_samples_leaf': 1, 'max_features': 'sqrt'}",1.0,1.0,1.0,1.0,,,0.007
+LOSO,LOSO_s007_L2,2.0,SVM,"{'C': 1, 'gamma': 'scale'}",1.0,0.75,0.6666666666666666,0.75,,,0.007
+LOSO,LOSO_s007_L2,2.0,RF,"{'min_samples_leaf': 1, 'max_features': 'sqrt'}",1.0,1.0,1.0,1.0,,,0.007
+LOSO,LOSO_s007_L3,3.0,SVM,"{'C': 1, 'gamma': 'scale'}",1.0,0.5991561181434599,0.5313547954393025,0.6,,,0.007
+LOSO,LOSO_s007_L3,3.0,RF,"{'min_samples_leaf': 1, 'max_features': 'sqrt'}",1.0,1.0,1.0,1.0,,,0.007
+LOSO,LOSO_s014_L0,0.0,SVM,"{'C': 1, 'gamma': 'scale'}",1.0,0.4029126213592233,0.4133040935672515,0.4788135593220339,,,0.014
+LOSO,LOSO_s014_L0,0.0,RF,"{'min_samples_leaf': 1, 'max_features': 'sqrt'}",1.0,0.4563106796116505,0.4716333107191316,0.5254237288135594,,,0.014
+LOSO,LOSO_s014_L1,1.0,SVM,"{'C': 1, 'gamma': 'scale'}",1.0,0.5,0.40364583333333337,0.5,,,0.014
+LOSO,LOSO_s014_L1,1.0,RF,"{'min_samples_leaf': 1, 'max_features': 'sqrt'}",1.0,0.5127118644067796,0.40189917609272446,0.5127118644067796,,,0.014
+LOSO,LOSO_s014_L2,2.0,SVM,"{'C': 1, 'gamma': 'scale'}",1.0,0.4915254237288136,0.39540816326530615,0.4915254237288136,,,0.014
+LOSO,LOSO_s014_L2,2.0,RF,"{'min_samples_leaf': 1, 'max_features': 'sqrt'}",1.0,0.5211864406779662,0.438808692893401,0.521186440677966,,,0.014
+LOSO,LOSO_s014_L3,3.0,SVM,"{'C': 1, 'gamma': 'scale'}",1.0,0.4576271186440678,0.38123084099693455,0.4576271186440678,,,0.014
+LOSO,LOSO_s014_L3,3.0,RF,"{'min_samples_leaf': 1, 'max_features': 'sqrt'}",1.0,0.4957627118644068,0.3895641743302679,0.4957627118644068,,,0.014
+LOSO,LOSO_s021_L0,0.0,SVM,"{'C': 1, 'gamma': 'scale'}",1.0,0.4029126213592233,0.38520794371716094,0.4744301578024547,,,0.021
+LOSO,LOSO_s021_L0,0.0,RF,"{'min_samples_leaf': 1, 'max_features': 'sqrt'}",1.0,0.42718446601941745,0.41666666666666663,0.5,,,0.021
+LOSO,LOSO_s021_L1,1.0,SVM,"{'C': 1, 'gamma': 'scale'}",1.0,0.5,0.38981042654028436,0.5,,,0.021
+LOSO,LOSO_s021_L1,1.0,RF,"{'min_samples_leaf': 1, 'max_features': 'sqrt'}",1.0,0.5127118644067796,0.4408602150537634,0.5127118644067796,,,0.021
+LOSO,LOSO_s021_L2,2.0,SVM,"{'C': 1, 'gamma': 'scale'}",1.0,0.5,0.3816964285714286,0.5,,,0.021
+LOSO,LOSO_s021_L2,2.0,RF,"{'min_samples_leaf': 1, 'max_features': 'sqrt'}",1.0,0.538135593220339,0.4828431372549019,0.538135593220339,,,0.021
+LOSO,LOSO_s021_L3,3.0,SVM,"{'C': 1, 'gamma': 'scale'}",1.0,0.5,0.38348416289592757,0.5,,,0.021
+LOSO,LOSO_s021_L3,3.0,RF,"{'min_samples_leaf': 1, 'max_features': 'sqrt'}",1.0,0.5211864406779662,0.45572916666666663,0.521186440677966,,,0.021
